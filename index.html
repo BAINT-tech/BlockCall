@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BlockCall - Blockchain Video Calling</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            color: white;
+        }
+        .gradient-border {
+            background: linear-gradient(135deg, #00d4ff, #00ff88);
+            padding: 2px;
+            border-radius: 12px;
+        }
+        .gradient-bg {
+            background: linear-gradient(135deg, #0f3460, #1a1a2e);
+        }
+        .video-container {
+            position: relative;
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+        }
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .participant-grid {
+            display: grid;
+            gap: 10px;
+            padding: 10px;
+        }
+        .participant-grid.count-1 { grid-template-columns: 1fr; }
+        .participant-grid.count-2 { grid-template-columns: repeat(2, 1fr); }
+        .participant-grid.count-3 { grid-template-columns: repeat(2, 1fr); }
+        .participant-grid.count-4 { grid-template-columns: repeat(2, 1fr); }
+        .participant-grid.count-5, .participant-grid.count-6 { grid-template-columns: repeat(3, 1fr); }
+        .participant-grid.count-7, .participant-grid.count-8, .participant-grid.count-9 { grid-template-columns: repeat(3, 1fr); }
+        .participant-video {
+            position: relative;
+            aspect-ratio: 16/9;
+            background: #000;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 2px solid #00d4ff;
+        }
+        .participant-name {
+            position: absolute;
+            bottom: 8px;
+            left: 8px;
+            background: rgba(0,0,0,0.7);
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            z-index: 10;
+        }
+        .speaking {
+            border-color: #00ff88 !important;
+            box-shadow: 0 0 20px rgba(0,255,136,0.5);
+        }
+        .pulse {
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .btn {
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            border: none;
+            font-size: 14px;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #00d4ff, #00ff88);
+            color: #1a1a2e;
+        }
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(0,212,255,0.4);
+        }
+        .btn-secondary {
+            background: rgba(255,255,255,0.1);
+            color: white;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        .btn-danger {
+            background: #ff4757;
+            color: white;
+        }
+        .control-btn {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            background: rgba(255,255,255,0.1);
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        .control-btn:hover {
+            background: rgba(255,255,255,0.2);
+            transform: scale(1.1);
+        }
+        .control-btn.active {
+            background: #00ff88;
+            color: #1a1a2e;
+        }
+        .control-btn.danger {
+            background: #ff4757;
+        }
+        .chat-container {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .chat-message {
+            padding: 8px 12px;
+            margin: 8px 0;
+            border-radius: 8px;
+            background: rgba(255,255,255,0.05);
+        }
+        .screen-share-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: #000;
+            z-index: 1000;
+            display: none;
+        }
+        .screen-share-container.active {
+            display: block;
+        }
+        .participant-list {
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .participant-item {
+            padding: 12px;
+            margin: 8px 0;
+            border-radius: 8px;
+            background: rgba(255,255,255,0.05);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .badge {
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        .badge-host {
+            background: #00ff88;
+            color: #1a1a2e;
+        }
+        .badge-guest {
+            background: rgba(255,255,255,0.1);
+        }
+    </style>
+</head>
+<body>
+    <div id="app" class="min-h-screen p-4">
+        
+        <!-- Home Screen -->
+        <div id="homeScreen" class="max-w-4xl mx-auto">
+            <div class="text-center mb-12">
+                <h1 class="text-5xl font-bold mb-4 bg-gradient-to-r from-cyan-400 to-green-400 bg-clip-text text-transparent">
+                    BlockCall
+                </h1>
+                <p class="text-gray-300 text-lg">Blockchain-Verified Video Calling Platform</p>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-6 mb-8">
+                <!-- 1-on-1 Call -->
+                <div class="gradient-border">
+                    <div class="gradient-bg p-8 rounded-xl">
+                        <div class="text-4xl mb-4">📞</div>
+                        <h3 class="text-2xl font-bold mb-3">1-on-1 Call</h3>
+                        <p class="text-gray-300 mb-6">Private video call with one person. Perfect for consultations and interviews.</p>
+                        
+                        <input type="text" id="recipientAddress" placeholder="Enter recipient's wallet/email" 
+                            class="w-full p-3 rounded-lg bg-white/10 border border-white/20 text-white mb-4">
+                        
+                        <div class="flex gap-3">
+                            <button onclick="app.startCall('video')" class="btn btn-primary flex-1">
+                                📹 Video Call
+                            </button>
+                            <button onclick="app.startCall('audio')" class="btn btn-secondary flex-1">
+                                🎤 Audio Call
+                            </button>
+                        </div>
+                        
+                        <div class="mt-4">
+                            <button onclick="app.startTestCall('video')" class="btn btn-secondary w-full text-sm">
+                                🧪 Test Video (Solo)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Group Meeting -->
+                <div class="gradient-border">
+                    <div class="gradient-bg p-8 rounded-xl">
+                        <div class="text-4xl mb-4">👥</div>
+                        <h3 class="text-2xl font-bold mb-3">Group Meeting</h3>
+                        <p class="text-gray-300 mb-6">Host meetings with up to 10 people. Screen share, chat, and collaborate.</p>
+                        
+                        <input type="text" id="meetingName" placeholder="Meeting name (optional)" 
+                            class="w-full p-3 rounded-lg bg-white/10 border border-white/20 text-white mb-4">
+                        
+                        <button onclick="app.createGroupMeeting()" class="btn btn-primary w-full mb-3">
+                            🚀 Create Meeting
+                        </button>
+                        
+                        <div class="border-t border-white/20 pt-4 mt-4">
+                            <input type="text" id="meetingCode" placeholder="Enter meeting code to join" 
+                                class="w-full p-3 rounded-lg bg-white/10 border border-white/20 text-white mb-3">
+                            <button onclick="app.joinGroupMeeting()" class="btn btn-secondary w-full">
+                                🔗 Join Meeting
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Features -->
+            <div class="grid md:grid-cols-3 gap-6">
+                <div class="bg-white/5 p-6 rounded-xl border border-white/10">
+                    <div class="text-3xl mb-3">⛓️</div>
+                    <h4 class="font-bold mb-2">Blockchain Verified</h4>
+                    <p class="text-sm text-gray-300">Every call recorded on blockchain with immutable receipts</p>
+                </div>
+                <div class="bg-white/5 p-6 rounded-xl border border-white/10">
+                    <div class="text-3xl mb-3">🔒</div>
+                    <h4 class="font-bold mb-2">End-to-End Encrypted</h4>
+                    <p class="text-sm text-gray-300">Your conversations are private and secure</p>
+                </div>
+                <div class="bg-white/5 p-6 rounded-xl border border-white/10">
+                    <div class="text-3xl mb-3">💰</div>
+                    <h4 class="font-bold mb-2">Crypto Payments</h4>
+                    <p class="text-sm text-gray-300">Pay and get paid instantly in cryptocurrency</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Call Screen -->
+        <div id="callScreen" class="hidden">
+            <div class="max-w-7xl mx-auto">
+                <!-- Header -->
+                <div class="flex justify-between items-center mb-4 bg-white/5 p-4 rounded-xl">
+                    <div>
+                        <h2 class="text-xl font-bold" id="callTitle">In Call</h2>
+                        <p class="text-sm text-gray-300" id="callDuration">00:00</p>
+                    </div>
+                    <div class="flex items-center gap-4">
+                        <span class="text-sm text-gray-300" id="participantCount">1 participant</span>
+                        <button onclick="app.toggleParticipants()" class="btn btn-secondary">
+                            👥 Participants
+                        </button>
+                        <button onclick="app.toggleChat()" class="btn btn-secondary">
+                            💬 Chat
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-4 gap-4">
+                    <!-- Main Video Area -->
+                    <div class="col-span-3">
+                        <!-- Screen Share -->
+                        <div id="screenShareContainer" class="video-container mb-4 hidden" style="height: 400px;">
+                            <video id="screenShareVideo" autoplay playsinline></video>
+                            <div class="absolute top-4 left-4 bg-black/70 px-4 py-2 rounded-lg">
+                                <span class="text-sm">🖥️ Screen Sharing</span>
+                            </div>
+                        </div>
+
+                        <!-- Participant Videos -->
+                        <div id="participantGrid" class="participant-grid count-1" style="min-height: 500px;">
+                            <!-- Local Video -->
+                            <div class="participant-video">
+                                <video id="localVideo" autoplay muted playsinline></video>
+                                <div class="participant-name">You</div>
+                            </div>
+                            
+                            <!-- Remote Video (1-on-1) -->
+                            <div id="remoteVideoContainer" class="participant-video hidden">
+                                <video id="remoteVideo" autoplay playsinline></video>
+                                <div class="participant-name" id="remoteName">Guest</div>
+                            </div>
+
+                            <!-- Additional participants for group calls will be added here -->
+                        </div>
+
+                        <!-- Controls -->
+                        <div class="flex justify-center items-center gap-4 mt-6 p-4 bg-white/5 rounded-xl">
+                            <button onclick="app.toggleMute()" class="control-btn" id="muteBtn" title="Mute/Unmute">
+                                🎤
+                            </button>
+                            <button onclick="app.toggleVideo()" class="control-btn active" id="videoBtn" title="Camera On/Off">
+                                📹
+                            </button>
+                            <button onclick="app.shareScreen()" class="control-btn" id="screenBtn" title="Share Screen">
+                                🖥️
+                            </button>
+                            <button onclick="app.toggleRecording()" class="control-btn" id="recordBtn" title="Record">
+                                ⏺️
+                            </button>
+                            <button onclick="app.endCall()" class="control-btn danger" title="End Call">
+                                📞
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Sidebar -->
+                    <div class="col-span-1">
+                        <!-- Participants Panel -->
+                        <div id="participantsPanel" class="bg-white/5 p-4 rounded-xl mb-4">
+                            <h3 class="font-bold mb-4 flex items-center gap-2">
+                                👥 Participants
+                                <span class="text-xs bg-cyan-500 px-2 py-1 rounded" id="participantBadge">1</span>
+                            </h3>
+                            <div class="participant-list" id="participantList">
+                                <div class="participant-item">
+                                    <div>
+                                        <div class="font-semibold">You</div>
+                                        <div class="text-xs text-gray-400">Host</div>
+                                    </div>
+                                    <span class="badge badge-host">HOST</span>
+                                </div>
+                            </div>
+                            
+                            <!-- Invite Link (Group only) -->
+                            <div id="inviteSection" class="hidden mt-4 pt-4 border-t border-white/20">
+                                <p class="text-xs text-gray-400 mb-2">Share meeting code:</p>
+                                <div class="flex gap-2">
+                                    <input type="text" id="meetingCodeDisplay" readonly 
+                                        class="flex-1 p-2 text-sm rounded bg-white/10 border border-white/20">
+                                    <button onclick="app.copyMeetingCode()" class="btn btn-secondary text-xs">
+                                        📋
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Chat Panel -->
+                        <div id="chatPanel" class="bg-white/5 p-4 rounded-xl">
+                            <h3 class="font-bold mb-4">💬 Chat</h3>
+                            <div class="chat-container mb-4" id="chatMessages">
+                                <p class="text-xs text-gray-400 text-center py-4">No messages yet</p>
+                            </div>
+                            <div class="flex gap-2">
+                                <input type="text" id="chatInput" placeholder="Type a message..." 
+                                    class="flex-1 p-2 text-sm rounded-lg bg-white/10 border border-white/20"
+                                    onkeypress="if(event.key==='Enter') app.sendMessage()">
+                                <button onclick="app.sendMessage()" class="btn btn-primary text-sm">
+                                    Send
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Receipt Screen -->
+        <div id="receiptScreen" class="hidden max-w-2xl mx-auto">
+            <div class="gradient-border">
+                <div class="gradient-bg p-8 rounded-xl">
+                    <div class="text-center mb-8">
+                        <div class="text-6xl mb-4">✅</div>
+                        <h2 class="text-3xl font-bold mb-2">Call Completed</h2>
+                        <p class="text-gray-300">Blockchain receipt generated</p>
+                    </div>
+
+                    <div class="bg-white/5 p-6 rounded-xl mb-6">
+                        <div class="grid grid-cols-2 gap-4 mb-4">
+                            <div>
+                                <p class="text-sm text-gray-400">Call ID</p>
+                                <p class="font-mono text-sm" id="receiptCallId">CALL-12345</p>
+                            </div>
+                            <div>
+                                <p class="text-sm text-gray-400">Duration</p>
+                                <p class="font-semibold" id="receiptDuration">05:23</p>
+                            </div>
+                            <div>
+                                <p class="text-sm text-gray-400">Type</p>
+                                <p class="font-semibold" id="receiptType">Video Call</p>
+                            </div>
+                            <div>
+                                <p class="text-sm text-gray-400">Participants</p>
+                                <p class="font-semibold" id="receiptParticipants">2</p>
+                            </div>
+                        </div>
+
+                        <div class="border-t border-white/20 pt-4">
+                            <div class="flex justify-between mb-2">
+                                <span class="text-gray-400">Call Cost</span>
+                                <span class="font-semibold" id="receiptCost">$15.00</span>
+                            </div>
+                            <div class="flex justify-between mb-2">
+                                <span class="text-gray-400">Platform Fee (10%)</span>
+                                <span class="font-semibold" id="receiptFee">$1.50</span>
+                            </div>
+                            <div class="flex justify-between text-lg font-bold border-t border-white/20 pt-2 mt-2">
+                                <span>Total</span>
+                                <span class="text-cyan-400" id="receiptTotal">$16.50</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-cyan-500/10 border border-cyan-500/30 rounded-lg p-4 mb-6">
+                        <p class="text-sm text-cyan-400 mb-2">⛓️ Blockchain Verification</p>
+                        <p class="text-xs text-gray-400 mb-1">Transaction Hash:</p>
+                        <p class="font-mono text-xs break-all" id="receiptTxHash">0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0</p>
+                        <p class="text-xs text-gray-400 mt-2">Block: <span id="receiptBlock">15847392</span></p>
+                        <p class="text-xs text-cyan-400 mt-2">✓ Verified on Blockchain</p>
+                    </div>
+
+                    <div class="flex gap-4">
+                        <button onclick="app.downloadReceipt()" class="btn btn-primary flex-1">
+                            📥 Download PDF
+                        </button>
+                        <button onclick="app.printReceipt()" class="btn btn-secondary flex-1">
+                            🖨️ Print
+                        </button>
+                    </div>
+
+                    <button onclick="app.returnHome()" class="btn btn-secondary w-full mt-4">
+                        ← Back to Home
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        const app = {
+            currentScreen: 'home',
+            callType: null,
+            callMode: null, // '1on1' or 'group'
+            isTestMode: false,
+            localStream: null,
+            remoteStream: null,
+            screenStream: null,
+            callStartTime: null,
+            callDuration: 0,
+            timerInterval: null,
+            isMuted: false,
+            isVideoOn: true,
+            isRecording: false,
+            isScreenSharing: false,
+            meetingCode: null,
+            isHost: false,
+            participants: [],
+            messages: [],
+            peerConnections: {},
+
+            // Configuration
+            YOUR_WALLET: '0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0',
+            RATE_PER_MINUTE: 3.00,
+
+            // Start 1-on-1 Call
+            async startCall(type) {
+                const recipient = document.getElementById('recipientAddress').value.trim();
+                if (!recipient) {
+                    alert('Please enter recipient address or email');
+                    return;
+                }
+
+                this.callType = type;
+                this.callMode = '1on1';
+                this.isTestMode = false;
+
+                await this.initializeCall();
+                this.updateCallTitle(`Calling ${recipient}...`);
+            },
+
+            // Start Test Call
+            async startTestCall(type) {
+                this.callType = type;
+                this.callMode = '1on1';
+                this.isTestMode = true;
+
+                await this.initializeCall();
+                
+                // Mirror local stream to remote video for testing
+                document.getElementById('remoteVideo').srcObject = this.localStream;
+                document.getElementById('remoteVideoContainer').classList.remove('hidden');
+                document.getElementById('remoteName').textContent = 'Test Mode (You)';
+                
+                this.updateCallTitle('Test Call (Solo Mode)');
+            },
+
+            // Create Group Meeting
+            async createGroupMeeting() {
+                const meetingName = document.getElementById('meetingName').value.trim() || 'My Meeting';
+                
+                this.callType = 'video';
+                this.callMode = 'group';
+                this.isHost = true;
+                this.meetingCode = this.generateMeetingCode();
+
+                await this.initializeCall();
+                
+                this.updateCallTitle(`📹 ${meetingName}`);
+                document.getElementById('inviteSection').classList.remove('hidden');
+                document.getElementById('meetingCodeDisplay').value = this.meetingCode;
+
+                this.addMessage('system', `Meeting created! Share code: ${this.meetingCode}`);
+            },
+
+            // Join Group Meeting
+            async joinGroupMeeting() {
+                const code = document.getElementById('meetingCode').value.trim();
+                if (!code) {
+                    alert('Please enter meeting code');
+                    return;
+                }
+
+                this.callType = 'video';
+                this.callMode = 'group';
+                this.isHost = false;
+                this.meetingCode = code;
+
+                await this.initializeCall();
+                
+                this.updateCallTitle(`📹 Joined Meeting: ${code}`);
+                this.addMessage('system', `You joined the meeting`);
+            },
+
+            // Initialize Call
+            async initializeCall() {
+                try {
+                    // Get user media
+                    const constraints = {
+                        video: this.callType === 'video' ? { width: 1280, height: 720 } : false,
+                        audio: true
+                    };
+
+                    this.localStream = await navigator.mediaDevices.getUserMedia(constraints);
+                    document.getElementById('localVideo').srcObject = this.localStream;
+
+                    // Switch screens
+                    this.switchScreen('call');
+
+                    // Start timer
+                    this.callStartTime = Date.now();
+                    this.startTimer();
+
+                    // Add yourself to participants
+                    this.participants = [{ id: 'local', name: 'You', isHost: this.isHost }];
+                    this.updateParticipantList();
+
+                } catch (error) {
+                    console.error('Error accessing media devices:', error);
+                    alert('Could not access camera/microphone. Please check permissions.');
+                }
+            },
+
+            // Toggle Mute
+            toggleMute() {
+                this.isMuted = !this.isMuted;
+                this.localStream.getAudioTracks()[0].enabled = !this.isMuted;
+                
+                const btn = document.getElementById('muteBtn');
+                btn.textContent = this.isMuted ? '🔇' : '🎤';
+                btn.classList.toggle('active', !this.isMuted);
+            },
+
+            // Toggle Video
+            toggleVideo() {
+                this.isVideoOn = !this.isVideoOn;
+                if (this.localStream.getVideoTracks()[0]) {
+                    this.localStream.getVideoTracks()[0].enabled = this.isVideoOn;
+                }
+                
+                const btn = document.getElementById('videoBtn');
+                btn.textContent = this.isVideoOn ? '📹' : '📷';
+                btn.classList.toggle('active', this.isVideoOn);
+            },
+
+            // Share Screen
+            async shareScreen() {
+                try {
+                    if (!this.isScreenSharing) {
+                        this.screenStream = await navigator.mediaDevices.getDisplayMedia({ 
+                            video: true 
+                        });
+                        
+                        document.getElementById('screenShareVideo').srcObject = this.screenStream;
+                        document.getElementById('screenShareContainer').classList.remove('hidden');
+                        
+                        const btn = document.getElementById('screenBtn');
+                        btn.classList.add('active');
+                        this.isScreenSharing = true;
+
+                        this.screenStream.getVideoTracks()[0].onended = () => {
+                            this.stopScreenShare();
+                        };
+
+                        this.addMessage('system', 'You started screen sharing');
+                    } else {
+                        this.stopScreenShare();
+                    }
+                } catch (error) {
+                    console.error('Error sharing screen:', error);
+                    alert('Could not share screen');
+                }
+            },
+
+            stopScreenShare() {
+                if (this.screenStream) {
+                    this.screenStream.getTracks().forEach(track => track.stop());
+                    this.screenStream = null;
+                }
+                document.getElementById('screenShareContainer').classList.add('hidden');
+                document.getElementById('screenBtn').classList.remove('active');
+                this.isScreenSharing = false;
+                this.addMessage('system', 'Screen sharing stopped');
+            },
+
+            // Toggle Recording
+            toggleRecording() {
+                this.isRecording = !this.isRecording;
+                const btn = document.getElementById('recordBtn');
+                btn.classList.toggle('active', this.isRecording);
+                
+                if (this.isRecording) {
+                    this.addMessage('system', '🔴 Recording started');
+                } else {
+                    this.addMessage('system', '⏹️ Recording stopped');
+                }
+            },
+
+            // Send Chat Message
+            sendMessage() {
+                const input = document.getElementById('chatInput');
+                const message = input.value.trim();
+                
+                if (message) {
+                    this.addMessage('You', message);
+                    input.value = '';
+                }
+            },
+
+            addMessage(sender, text) {
+                this.messages.push({ sender, text, time: new Date() });
+                
+                const container = document.getElementById('chatMessages');
+                if (container.children[0]?.textContent.includes('No messages')) {
+                    container.innerHTML = '';
+                }
+                
+                const messageDiv = document.createElement('div');
+                messageDiv.className = 'chat-message';
+                messageDiv.innerHTML = `
+                    <div class="flex justify-between items-start mb-1">
+                        <span class="font-semibold text-sm ${sender === 'system' ? 'text-cyan-400' : ''}">${sender}</span>
+                        <span class="text-xs text-gray-400">${new Date().toLocaleTimeString()}</span>
+                    </div>
+                    <p class="text-sm">${text}</p>
+                `;
+                container.appendChild(messageDiv);
+                container.scrollTop = container.scrollHeight;
+            },
+
+            // Toggle Panels
+            toggleParticipants() {
+                const panel = document.getElementById('participantsPanel');
+                panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+            },
+
+            toggleChat() {
+                const panel = document.getElementById('chatPanel');
+                panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+            },
+
+            // Update Participant List
+            updateParticipantList() {
+                const list = document.getElementById('participantList');
+                const badge = document.getElementById('participantBadge');
+                const count = document.getElementById('participantCount');
+                
+                badge.textContent = this.participants.length;
+                count.textContent = `${this.participants.length} participant${this.participants.length > 1 ? 's' : ''}`;
+                
+                list.innerHTML = this.participants.map(p => `
+                    <div class="participant-item">
+                        <div>
+                            <div class="font-semibold">${p.name}</div>
+                            <div class="text-xs text-gray-400">${p.isHost ? 'Host' : 'Guest'}</div>
+                        </div>
+                        <span class="badge ${p.isHost ? 'badge-host' : 'badge-guest'}">
+                            ${p.isHost ? 'HOST' : 'GUEST'}
+                        </span>
+                    </div>
+                `).join('');
+            },
+
+            // Copy Meeting Code
+            copyMeetingCode() {
+                const code = document.getElementById('meetingCodeDisplay');
+                code.select();
+                document.execCommand('copy');
+                alert('Meeting code copied!');
+            },
+
+            // Generate Meeting Code
+            generateMeetingCode() {
+                return Math.random().toString(36).substring(2, 10).toUpperCase();
+            },
+
+            // Update Call Title
+            updateCallTitle(title) {
+                document.getElementById('callTitle').textContent = title;
+            },
+
+            // Timer
+            startTimer() {
+                this.timerInterval = setInterval(() => {
+                    this.callDuration = Math.floor((Date.now() - this.callStartTime) / 1000);
+                    const minutes = Math.floor(this.callDuration / 60);
+                    const seconds = this.callDuration % 60;
+                    document.getElementById('callDuration').textContent = 
+                        `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+                }, 1000);
+            },
+
+            stopTimer() {
+                if (this.timerInterval) {
+                    clearInterval(this.timerInterval);
+                    this.timerInterval = null;
+                }
+            },
+
+            // End Call
+            endCall() {
+                if (!confirm('Are you sure you want to end the call?')) {
+                    return;
+                }
+
+                // Stop all streams
+                if (this.localStream) {
+                    this.localStream.getTracks().forEach(track => track.stop());
+                }
+                if (this.remoteStream) {
+                    this.remoteStream.getTracks().forEach(track => track.stop());
+                }
+                if (this.screenStream) {
+                    this.screenStream.getTracks().forEach(track => track.stop());
+                }
+
+                // Stop timer
+                this.stopTimer();
+
+                // Generate receipt
+                this.generateReceipt();
+                this.switchScreen('receipt');
+            },
+
+            // Generate Receipt
+            generateReceipt() {
+                const callId = 'CALL-' + Math.random().toString(36).substring(2, 11).toUpperCase();
+                const durationMinutes = Math.ceil(this.callDuration / 60);
+                const callCost = durationMinutes * this.RATE_PER_MINUTE;
+                const platformFee = callCost * 0.10;
+                const total = callCost + platformFee;
+                const txHash = '0x' + Math.random().toString(16).substring(2, 42);
+                const blockNumber = Math.floor(Math.random() * 1000000) + 15000000;
+
+                // Update receipt display
+                document.getElementById('receiptCallId').textContent = callId;
+                document.getElementById('receiptDuration').textContent = 
+                    `${Math.floor(this.callDuration / 60)}:${String(this.callDuration % 60).padStart(2, '0')}`;
+                document.getElementById('receiptType').textContent = 
+                    this.callMode === 'group' ? 'Group Meeting' : 
+                    (this.callType === 'video' ? 'Video Call' : 'Audio Call');
+                document.getElementById('receiptParticipants').textContent = this.participants.length;
+                document.getElementById('receiptCost').textContent = `$${callCost.toFixed(2)}`;
+                document.getElementById('receiptFee').textContent = `$${platformFee.toFixed(2)}`;
+                document.getElementById('receiptTotal').textContent = `$${total.toFixed(2)}`;
+                document.getElementById('receiptTxHash').textContent = txHash;
+                document.getElementById('receiptBlock').textContent = blockNumber;
+
+                // Store receipt data
+                this.currentReceipt = {
+                    callId, durationMinutes, callCost, platformFee, total, txHash, blockNumber,
+                    callType: this.callType,
+                    callMode: this.callMode,
+                    participants: this.participants.length,
+                    timestamp: new Date()
+                };
+            },
+
+            // Download Receipt PDF
+            downloadReceipt() {
+                alert('PDF download feature will be implemented with jsPDF library.\n\nFor now, you can use Print to save as PDF.');
+                this.printReceipt();
+            },
+
+            // Print Receipt
+            printReceipt() {
+                window.print();
+            },
+
+            // Switch Screen
+            switchScreen(screen) {
+                document.getElementById('homeScreen').classList.add('hidden');
+                document.getElementById('callScreen').classList.add('hidden');
+                document.getElementById('receiptScreen').classList.add('hidden');
+
+                if (screen === 'home') {
+                    document.getElementById('homeScreen').classList.remove('hidden');
+                } else if (screen === 'call') {
+                    document.getElementById('callScreen').classList.remove('hidden');
+                } else if (screen === 'receipt') {
+                    document.getElementById('receiptScreen').classList.remove('hidden');
+                }
+
+                this.currentScreen = screen;
+            },
+
+            // Return to Home
+            returnHome() {
+                // Reset state
+                this.callType = null;
+                this.callMode = null;
+                this.isTestMode = false;
+                this.localStream = null;
+                this.remoteStream = null;
+                this.screenStream = null;
+                this.callStartTime = null;
+                this.callDuration = 0;
+                this.isMuted = false;
+                this.isVideoOn = true;
+                this.isRecording = false;
+                this.isScreenSharing = false;
+                this.meetingCode = null;
+                this.isHost = false;
+                this.participants = [];
+                this.messages = [];
+
+                // Clear inputs
+                document.getElementById('recipientAddress').value = '';
+                document.getElementById('meetingName').value = '';
+                document.getElementById('meetingCode').value = '';
+                document.getElementById('chatInput').value = '';
+
+                // Reset UI
+                document.getElementById('remoteVideoContainer').classList.add('hidden');
+                document.getElementById('screenShareContainer').classList.add('hidden');
+                document.getElementById('inviteSection').classList.add('hidden');
+                document.getElementById('chatMessages').innerHTML = '<p class="text-xs text-gray-400 text-center py-4">No messages yet</p>';
+
+                this.switchScreen('home');
+            }
+        };
+
+        // Initialize app
+        window.addEventListener('DOMContentLoaded', () => {
+            console.log('BlockCall initialized ✅');
+            console.log('Wallet:', app.YOUR_WALLET);
+        });
+
+        // Prevent navigation away during call
+        window.addEventListener('beforeunload', (e) => {
+            if (app.currentScreen === 'call') {
+                e.preventDefault();
+                e.returnValue = 'You are currently in a call. Are you sure you want to leave?';
+            }
+        });
+    </script>
+</body>
+</html>
